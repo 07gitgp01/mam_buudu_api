@@ -20,6 +20,7 @@ const personneSchema = z.object({
   sexe: z.enum(['M', 'F', 'autre']).optional().nullable(),
   dateNaissance: z.string().optional().nullable(), // YYYY, YYYY-MM ou YYYY-MM-DD
   lieuNaissance: z.string().optional().nullable(),
+  site: z.string().max(200).optional().nullable(),
   dateDeces: z.string().optional().nullable(),
   lieuDeces: z.string().optional().nullable(),
   biographie: z.string().optional().nullable(),
@@ -321,6 +322,7 @@ router.get('/search', async (req: AuthRequest, res: Response): Promise<void> => 
           { nomUsage: { contains: q, mode: 'insensitive' } },
           { prenoms: { contains: q, mode: 'insensitive' } },
           { lieuNaissance: { contains: q, mode: 'insensitive' } },
+          { site: { contains: q, mode: 'insensitive' } },
         ],
       },
       take: 30,
