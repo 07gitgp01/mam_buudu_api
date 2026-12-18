@@ -451,6 +451,10 @@ router.post('/login', authLimit, async (req: Request, res: Response): Promise<vo
       res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
       return;
     }
+    if (user.suspended) {
+      res.status(403).json({ error: 'Compte suspendu' });
+      return;
+    }
 
     const membre = await prisma.familleMembre.findUnique({
       where: { familleId_userId: { familleId: famille.id, userId: user.id } },

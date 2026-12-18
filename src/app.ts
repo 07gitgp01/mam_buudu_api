@@ -128,11 +128,15 @@ async function cleanOldRenderPhotos(): Promise<void> {
 }
 
 // ── Démarrage ────────────────────────────────────
-app.listen(PORT, async () => {
-  logger.info({ port: PORT, env: process.env.NODE_ENV || 'development' }, 'Mam Buudu API démarrée');
-  await cleanOldRenderPhotos();
-  await seedPlans();
-  startCronJobs();
-});
+// En test (Jest fixe NODE_ENV=test), l'app est importée par supertest sans
+// ouvrir de port ni lancer les crons.
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, async () => {
+    logger.info({ port: PORT, env: process.env.NODE_ENV || 'development' }, 'Mam Buudu API démarrée');
+    await cleanOldRenderPhotos();
+    await seedPlans();
+    startCronJobs();
+  });
+}
 
 export default app;
