@@ -95,12 +95,43 @@ describe('Rôles : gestion des comptes', () => {
     expect(neu.status).toBe(200);
     expect(neu.body.isViewonly).toBe(true);
   });
+
+  it('régénérer le mot de passe coupe les sessions lecture seule déjà ouvertes', async () => {
+    const creds = await api().get('/api/auth/viewonly-credentials').set(bearer(f.adminToken));
+    const login = await api().post('/api/auth/login').send({ familleCode: f.code, username: creds.body.viewonlyUsername, password: creds.body.viewonlyPassword });
+    const token = login.body.token;
+    expect((await api().get('/api/personnes').set(bearer(token))).status).toBe(200);
+
+    await api().post('/api/auth/viewonly-credentials/regenerate').set(bearer(f.adminToken));
+    expect((await api().get('/api/personnes').set(bearer(token))).status).toBe(401);
+  });
+
+  it('le mot de passe lecture seule est chiffré en base mais lisible par l\'admin', async () => {
+    const creds = await api().get('/api/auth/viewonly-credentials').set(bearer(f.adminToken));
+    const fam = await prisma.famille.findUniqueOrThrow({ where: { id: f.id } });
+    expect(fam.viewonlyPassword).not.toBe(creds.body.viewonlyPassword);
+    expect(fam.viewonlyPassword).toMatch(/^enc:v1:/);
+    expect(creds.body.viewonlyPassword).toMatch(/^[a-z0-9]{8}$/);
+  });
+
+  it('une valeur héritée en clair est chiffrée à la lecture, sans changer le mot de passe', async () => {
+    const creds = await api().get('/api/auth/viewonly-credentials').set(bearer(f.adminToken));
+    await prisma.famille.update({ where: { id: f.id }, data: { viewonlyPassword: creds.body.viewonlyPassword } });
+    const again = await api().get('/api/auth/viewonly-credentials').set(bearer(f.adminToken));
+    expect(again.body.viewonlyPassword).toBe(creds.body.viewonlyPassword);
+    const fam = await prisma.famille.findUniqueOrThrow({ where: { id: f.id } });
+    expect(fam.viewonlyPassword).toMatch(/^enc:v1:/);
+  });
 });
 
 describe('Confidentialité : personnes "privé"', () => {
   let priveId: string;
   beforeAll(async () => {
     priveId = (await createPersonne(f.adminToken, { prenoms: 'Secret', biographie: 'bio sensible', notes: 'notes sensibles', visibilite: 'prive' })).id;
+    // Les tests précédents ont régénéré le mot de passe : nouvelle session lecture seule.
+    const creds = await api().get('/api/auth/viewonly-credentials').set(bearer(f.adminToken));
+    const login = await api().post('/api/auth/login').send({ familleCode: f.code, username: creds.body.viewonlyUsername, password: creds.body.viewonlyPassword });
+    f.viewonlyToken = login.body.token;
   });
 
   it('gestionnaire voit la biographie', async () => {

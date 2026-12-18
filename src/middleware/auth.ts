@@ -2,12 +2,14 @@ import { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../types';
+import { viewonlyFingerprint } from '../lib/viewonlySecret';
 
 interface JwtPayload {
   userId: string;
   email: string | null;
   familleId: string;
   isViewonly?: boolean;
+  pv?: string; // empreinte du mot de passe lecture seule (révocation)
 }
 
 export async function requireAuth(
@@ -32,6 +34,11 @@ export async function requireAuth(
       const famille = await prisma.famille.findUnique({ where: { id: decoded.familleId } });
       if (!famille) {
         res.status(401).json({ error: 'Famille introuvable' });
+        return;
+      }
+      // Mot de passe régénéré depuis l'émission du token → accès révoqué.
+      if (decoded.pv !== viewonlyFingerprint(famille.viewonlyPasswordHash)) {
+        res.status(401).json({ error: 'Accès lecture seule expiré. Reconnectez-vous avec le nouveau mot de passe.' });
         return;
       }
       req.user = { id: 'viewonly', email: null, familleId: decoded.familleId, isViewonly: true };
@@ -99,10 +106,10 @@ export function generateToken(userId: string, email: string | null, familleId: s
   return jwt.sign({ userId, email, familleId }, process.env.JWT_SECRET!, { expiresIn });
 }
 
-export function generateViewonlyToken(familleId: string): string {
-  // 365 days in seconds
+export function generateViewonlyToken(familleId: string, viewonlyPasswordHash: string | null): string {
+  // 365 jours ; révoqué dès que le mot de passe lecture seule est régénéré.
   return jwt.sign(
-    { userId: 'viewonly', email: null, familleId, isViewonly: true },
+    { userId: 'viewonly', email: null, familleId, isViewonly: true, pv: viewonlyFingerprint(viewonlyPasswordHash) },
     process.env.JWT_SECRET!,
     { expiresIn: 365 * 24 * 3600 }
   );
