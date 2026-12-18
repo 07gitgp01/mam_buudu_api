@@ -10,6 +10,7 @@ import pinoHttp from 'pino-http';
 import { logger } from './lib/logger';
 import { swaggerSpec } from './lib/swagger';
 import authRouter from './routes/auth';
+import authGoogleRouter from './routes/authGoogle';
 import personnesRouter from './routes/personnes';
 import unionsRouter from './routes/unions';
 import famillesRouter from './routes/familles';
@@ -77,6 +78,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 // ── Routes ──────────────────────────────────────
+app.use('/api/auth', authGoogleRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/familles', famillesRouter);
 app.use('/api/personnes', personnesRouter);
