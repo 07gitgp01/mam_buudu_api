@@ -2,7 +2,8 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireManage } from '../middleware/auth';
+import { redactPersonne } from '../lib/personneVisibility';
 import { AuthRequest } from '../types';
 
 const router = Router();
@@ -29,7 +30,8 @@ const pushSchema = z.object({
 
 // ── POST /api/sync/push ─────────────────────────
 // Le client envoie ses changements locaux
-router.post('/push', async (req: AuthRequest, res: Response): Promise<void> => {
+// Écriture de l'arbre : réservée aux admins/gestionnaires, comme /api/personnes.
+router.post('/push', requireManage, async (req: AuthRequest, res: Response): Promise<void> => {
   const parse = pushSchema.safeParse(req.body);
   if (!parse.success) {
     res.status(400).json({ error: parse.error.errors[0].message });
@@ -95,7 +97,7 @@ router.get('/pull', async (req: AuthRequest, res: Response): Promise<void> => {
 
     res.json({
       serverTime: new Date().toISOString(),
-      personnes,
+      personnes: personnes.map(p => redactPersonne(p, req)),
       unions: unions.map(u => ({
         ...u,
         parentIds: u.participants.map(p => p.personneId),
@@ -131,7 +133,7 @@ async function processItem(
       // payload doit contenir unionId
       const unionId = (payload as Record<string, string> | undefined)?.unionId;
       if (unionId) {
-        await prisma.filiation.deleteMany({ where: { unionId, enfantId: entityId } });
+        await prisma.filiation.deleteMany({ where: { unionId, enfantId: entityId, union: { familleId } } });
       }
     }
     return;
@@ -188,6 +190,13 @@ async function processItem(
     const existingU = await prisma.union.findUnique({ where: { id: entityId }, select: { familleId: true } });
     if (existingU && existingU.familleId !== familleId) {
       throw new Error(`Accès refusé : l'union ${entityId} appartient à une autre famille`);
+    }
+    const linkedIds = [...parentIds, ...enfantIds];
+    if (linkedIds.length > 0) {
+      const count = await prisma.personne.count({ where: { id: { in: linkedIds }, familleId } });
+      if (count !== new Set(linkedIds).size) {
+        throw new Error(`Accès refusé : l'union ${entityId} référence des personnes d'une autre famille`);
+      }
     }
 
     await prisma.$transaction(async (tx) => {

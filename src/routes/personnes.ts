@@ -58,6 +58,37 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   }
 });
 
+// Déclarée avant /:id, sinon Express la capture comme un id « search ».
+// ── GET /api/personnes/search?q= ────────────────
+router.get('/search', async (req: AuthRequest, res: Response): Promise<void> => {
+  const q = String(req.query.q || '').trim();
+  if (!q) {
+    res.status(400).json({ error: 'Paramètre q requis' });
+    return;
+  }
+
+  try {
+    const personnes = await prisma.personne.findMany({
+      where: {
+        familleId: req.user!.familleId,
+        OR: [
+          { nomNaissance: { contains: q, mode: 'insensitive' } },
+          { nomUsage: { contains: q, mode: 'insensitive' } },
+          { prenoms: { contains: q, mode: 'insensitive' } },
+          { lieuNaissance: { contains: q, mode: 'insensitive' } },
+          { site: { contains: q, mode: 'insensitive' } },
+        ],
+      },
+      take: 30,
+    });
+
+    res.json(personnes.map(p => redactPersonne(p, req)));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erreur' });
+  }
+});
+
 /**
  * @openapi
  * /api/personnes/{id}:
@@ -302,36 +333,6 @@ router.delete('/:id', requireManage, async (req: AuthRequest, res: Response): Pr
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erreur lors de la suppression' });
-  }
-});
-
-// ── GET /api/personnes/search?q= ────────────────
-router.get('/search', async (req: AuthRequest, res: Response): Promise<void> => {
-  const q = String(req.query.q || '').trim();
-  if (!q) {
-    res.status(400).json({ error: 'Paramètre q requis' });
-    return;
-  }
-
-  try {
-    const personnes = await prisma.personne.findMany({
-      where: {
-        familleId: req.user!.familleId,
-        OR: [
-          { nomNaissance: { contains: q, mode: 'insensitive' } },
-          { nomUsage: { contains: q, mode: 'insensitive' } },
-          { prenoms: { contains: q, mode: 'insensitive' } },
-          { lieuNaissance: { contains: q, mode: 'insensitive' } },
-          { site: { contains: q, mode: 'insensitive' } },
-        ],
-      },
-      take: 30,
-    });
-
-    res.json(personnes);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Erreur' });
   }
 });
 
