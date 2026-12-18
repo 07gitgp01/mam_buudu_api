@@ -197,6 +197,13 @@ router.put('/:id', requireManage, async (req: AuthRequest, res: Response): Promi
       return;
     }
 
+    // Les nouveaux participants/enfants doivent appartenir à la famille
+    const newIds = [...(parentIds ?? []), ...(enfantIds ?? [])];
+    if (newIds.length > 0 && !(await checkPersonnesFamille(newIds, req.user!.familleId))) {
+      res.status(403).json({ error: 'Certaines personnes n\'appartiennent pas à cette famille' });
+      return;
+    }
+
     const union = await prisma.$transaction(async (tx) => {
       // Met à jour les champs de base
       const u = await tx.union.update({ where: { id: req.params.id }, data });
@@ -289,6 +296,10 @@ router.post('/:id/enfants', requireManage, async (req: AuthRequest, res: Respons
       res.status(404).json({ error: 'Union introuvable' });
       return;
     }
+    if (!(await checkPersonnesFamille([parse.data.enfantId], req.user!.familleId))) {
+      res.status(403).json({ error: 'Cette personne n\'appartient pas à cette famille' });
+      return;
+    }
 
     const filiation = await prisma.filiation.create({
       data: {
@@ -313,6 +324,13 @@ router.post('/:id/enfants', requireManage, async (req: AuthRequest, res: Respons
 // ── DELETE /api/unions/:id/enfants/:enfantId ─────
 router.delete('/:id/enfants/:enfantId', requireManage, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const union = await prisma.union.findFirst({
+      where: { id: req.params.id, familleId: req.user!.familleId },
+    });
+    if (!union) {
+      res.status(404).json({ error: 'Union introuvable' });
+      return;
+    }
     await prisma.filiation.deleteMany({
       where: { unionId: req.params.id, enfantId: req.params.enfantId },
     });
