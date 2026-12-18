@@ -31,6 +31,11 @@ import { seedPlans } from './lib/quota';
 import { prisma } from './lib/prisma';
 
 const app = express();
+
+// Render (et la plupart des hébergeurs) placent un proxy devant l'app : sans
+// ceci, req.ip est l'IP du proxy et TOUS les utilisateurs partagent le même
+// compteur de rate limiting (200 req / 15 min, 10 connexions / 15 min).
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 // ── Observabilité ─────────────────────────────────
