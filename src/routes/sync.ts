@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireManage } from '../middleware/auth';
 import { AuthRequest } from '../types';
 
 const router = Router();
@@ -28,8 +28,10 @@ const pushSchema = z.object({
 });
 
 // ── POST /api/sync/push ─────────────────────────
-// Le client envoie ses changements locaux
-router.post('/push', async (req: AuthRequest, res: Response): Promise<void> => {
+// Le client envoie ses changements locaux.
+// Réservé aux admins/gestionnaires : les membres simples et les liens
+// de partage « lecture seule » ne peuvent pas modifier l'arbre.
+router.post('/push', requireManage, async (req: AuthRequest, res: Response): Promise<void> => {
   const parse = pushSchema.safeParse(req.body);
   if (!parse.success) {
     res.status(400).json({ error: parse.error.errors[0].message });
@@ -47,7 +49,8 @@ router.post('/push', async (req: AuthRequest, res: Response): Promise<void> => {
       results.push({ entityId: item.entityId, status: 'ok' });
     } catch (err) {
       console.error(`Sync push error [${item.entityType}/${item.entityId}]:`, err);
-      results.push({ entityId: item.entityId, status: 'error', message: String(err) });
+      const message = err instanceof SyncAccessError ? err.message : 'Erreur lors de la synchronisation';
+      results.push({ entityId: item.entityId, status: 'error', message });
     }
   }
 
@@ -109,6 +112,51 @@ router.get('/pull', async (req: AuthRequest, res: Response): Promise<void> => {
   }
 });
 
+// ── Contrôles d'appartenance à la famille ────────
+
+class SyncAccessError extends Error {}
+
+const idListSchema = z.array(z.string().uuid()).max(200);
+
+function parseIdList(value: unknown): string[] {
+  const parsed = idListSchema.safeParse(value ?? []);
+  if (!parsed.success) throw new SyncAccessError('Liste d\'identifiants invalide');
+  return parsed.data;
+}
+
+async function assertPersonnesInFamille(
+  ids: string[],
+  familleId: string,
+  { allowMissing }: { allowMissing: boolean }
+): Promise<void> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return;
+  const found = await prisma.personne.findMany({
+    where: { id: { in: unique } },
+    select: { id: true, familleId: true },
+  });
+  if (found.some(p => p.familleId !== familleId)) {
+    throw new SyncAccessError('Accès refusé : une personne appartient à une autre famille');
+  }
+  if (!allowMissing && found.length !== unique.length) {
+    throw new SyncAccessError('Personne introuvable dans cette famille');
+  }
+}
+
+async function assertUnionInFamille(
+  unionId: string,
+  familleId: string,
+  { allowMissing }: { allowMissing: boolean }
+): Promise<void> {
+  const existing = await prisma.union.findUnique({ where: { id: unionId }, select: { familleId: true } });
+  if (existing && existing.familleId !== familleId) {
+    throw new SyncAccessError("Accès refusé : l'union appartient à une autre famille");
+  }
+  if (!existing && !allowMissing) {
+    throw new SyncAccessError('Union introuvable dans cette famille');
+  }
+}
+
 // ── Traitement d'un item de sync ─────────────────
 async function processItem(
   item: z.infer<typeof syncItemSchema>,
@@ -118,22 +166,27 @@ async function processItem(
   const { entityType, entityId, operation, payload } = item;
 
   if (operation === 'delete') {
+    if (entityType === 'personne') {
+      await assertPersonnesInFamille([entityId], familleId, { allowMissing: true });
+      await prisma.personne.deleteMany({ where: { id: entityId, familleId } });
+    } else if (entityType === 'union') {
+      await assertUnionInFamille(entityId, familleId, { allowMissing: true });
+      await prisma.union.deleteMany({ where: { id: entityId, familleId } });
+    } else if (entityType === 'filiation') {
+      // payload doit contenir unionId
+      const unionId = (payload as Record<string, unknown> | undefined)?.unionId;
+      if (typeof unionId !== 'string') {
+        throw new SyncAccessError('unionId manquant pour la suppression de filiation');
+      }
+      // Sécurité : l'union doit appartenir à la famille de l'utilisateur
+      await assertUnionInFamille(unionId, familleId, { allowMissing: false });
+      await prisma.filiation.deleteMany({ where: { unionId, enfantId: entityId } });
+    }
+
     // Log la suppression pour que les autres clients puissent la récupérer via pull
     await prisma.syncLog.create({
       data: { userId, familleId, entityType, entityId, operation: 'delete' },
     });
-
-    if (entityType === 'personne') {
-      await prisma.personne.deleteMany({ where: { id: entityId, familleId } });
-    } else if (entityType === 'union') {
-      await prisma.union.deleteMany({ where: { id: entityId, familleId } });
-    } else if (entityType === 'filiation') {
-      // payload doit contenir unionId
-      const unionId = (payload as Record<string, string> | undefined)?.unionId;
-      if (unionId) {
-        await prisma.filiation.deleteMany({ where: { unionId, enfantId: entityId } });
-      }
-    }
     return;
   }
 
@@ -142,10 +195,7 @@ async function processItem(
   if (entityType === 'personne') {
     const data = payload as Record<string, unknown>;
     // Sécurité : empêcher la modification d'une personne d'une autre famille
-    const existingP = await prisma.personne.findUnique({ where: { id: entityId }, select: { familleId: true } });
-    if (existingP && existingP.familleId !== familleId) {
-      throw new Error(`Accès refusé : la personne ${entityId} appartient à une autre famille`);
-    }
+    await assertPersonnesInFamille([entityId], familleId, { allowMissing: true });
     await prisma.personne.upsert({
       where: { id: entityId },
       create: {
@@ -179,14 +229,13 @@ async function processItem(
     });
   } else if (entityType === 'union') {
     const data = payload as Record<string, unknown>;
-    const parentIds = (data.parentIds as string[] | undefined) ?? [];
-    const enfantIds = (data.enfantIds as string[] | undefined) ?? [];
+    const parentIds = parseIdList(data.parentIds);
+    const enfantIds = parseIdList(data.enfantIds);
 
     // Sécurité : empêcher la modification d'une union d'une autre famille
-    const existingU = await prisma.union.findUnique({ where: { id: entityId }, select: { familleId: true } });
-    if (existingU && existingU.familleId !== familleId) {
-      throw new Error(`Accès refusé : l'union ${entityId} appartient à une autre famille`);
-    }
+    await assertUnionInFamille(entityId, familleId, { allowMissing: true });
+    // Sécurité : parents et enfants doivent appartenir à la même famille
+    await assertPersonnesInFamille([...parentIds, ...enfantIds], familleId, { allowMissing: false });
 
     await prisma.$transaction(async (tx) => {
       await tx.union.upsert({
