@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { sansSecretsLectureSeule } from '../lib/famillePublique';
 import { requireAuth } from '../middleware/auth';
 import { AuthRequest } from '../types';
 import { notifyUser, notifyFamille } from '../lib/notifications';
@@ -75,7 +76,7 @@ router.get('/current', async (req: AuthRequest, res: Response): Promise<void> =>
       return;
     }
 
-    res.json(famille);
+    res.json(sansSecretsLectureSeule(famille));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erreur' });
