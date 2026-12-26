@@ -30,7 +30,7 @@ function generateFamilleCode(): string {
   return code;
 }
 
-async function generateUniqueCode(): Promise<string> {
+export async function generateUniqueCode(): Promise<string> {
   let code: string;
   let exists = true;
   do {
@@ -41,7 +41,7 @@ async function generateUniqueCode(): Promise<string> {
   return code;
 }
 
-function generateViewonlyPassword(): string {
+export function generateViewonlyPassword(): string {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   let pwd = '';
   for (let i = 0; i < 8; i++) {
@@ -50,7 +50,7 @@ function generateViewonlyPassword(): string {
   return pwd;
 }
 
-async function generateUniqueUsername(base: string): Promise<string> {
+export async function generateUniqueUsername(base: string): Promise<string> {
   const clean = base.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
   let username = clean || 'famille';
   let i = 1;
