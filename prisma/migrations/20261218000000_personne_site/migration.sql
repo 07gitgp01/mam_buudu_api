@@ -1,1 +1,1 @@
-ALTER TABLE "personnes" ADD COLUMN "site" TEXT;
+ALTER TABLE "personnes" ADD COLUMN IF NOT EXISTS "site" TEXT;

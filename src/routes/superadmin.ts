@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma';
+import { sansSecretsLectureSeule } from '../lib/famillePublique';
 import { requireSuperAdmin, requireRole, generateSuperAdminToken } from '../middleware/superadmin';
 import { SuperAdminRequest } from '../types';
 import { sendBroadcastPush } from '../lib/webpush';
@@ -77,7 +78,7 @@ router.get('/familles', requireSuperAdmin, async (req: SuperAdminRequest, res: R
       }),
       prisma.famille.count({ where }),
     ]);
-    res.json({ familles, total, page, pages: Math.ceil(total / limit) });
+    res.json({ familles: familles.map(sansSecretsLectureSeule), total, page, pages: Math.ceil(total / limit) });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
@@ -93,7 +94,7 @@ router.get('/familles/:id', requireSuperAdmin, async (req: SuperAdminRequest, re
       },
     });
     if (!famille) { res.status(404).json({ error: 'Famille introuvable' }); return; }
-    res.json(famille);
+    res.json(sansSecretsLectureSeule(famille));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
@@ -108,7 +109,7 @@ router.patch('/familles/:id', requireSuperAdmin, requireRole('superadmin', 'plat
     if (statut) {
       await prisma.auditLog.create({ data: { adminId: req.superadmin!.id, action: 'suspend_famille', targetType: 'famille', targetId: famille.id, details: { nom: famille.nom, statut } } });
     }
-    res.json(famille);
+    res.json(sansSecretsLectureSeule(famille));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
