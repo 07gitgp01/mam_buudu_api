@@ -66,4 +66,19 @@ describe('Abonnement', () => {
     expect(ajout).toBeGreaterThanOrEqual(365);
     expect(ajout).toBeLessThanOrEqual(366);
   });
+
+  it('au redémarrage, garde les plans modifiés ou supprimés par le superadmin', async () => {
+    const plus = await prisma.plan.findUniqueOrThrow({ where: { id: 'plan_famille_plus' } });
+    await prisma.plan.update({ where: { id: 'plan_premium' }, data: { prix: 3500 } });
+    await prisma.plan.delete({ where: { id: plus.id } });
+    try {
+      await seedPlans();
+      expect((await prisma.plan.findUniqueOrThrow({ where: { id: 'plan_premium' } })).prix).toBe(3500);
+      expect(await prisma.plan.findUnique({ where: { id: plus.id } })).toBeNull();
+      expect(await prisma.plan.findUnique({ where: { id: 'plan_gratuit' } })).not.toBeNull();
+    } finally {
+      await prisma.plan.update({ where: { id: 'plan_premium' }, data: { prix: 3000 } });
+      await prisma.plan.create({ data: { ...plus, features: plus.features as string[] } });
+    }
+  });
 });

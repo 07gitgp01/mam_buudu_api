@@ -29,7 +29,9 @@ export async function checkPersonneQuota(
   return { allowed: limit === null || current < limit, limit, current };
 }
 
-// Insère les 3 plans par défaut s'ils n'existent pas encore
+// Insère les 3 plans par défaut dans une base sans plan. Ensuite, les plans se gèrent
+// dans l'espace superadmin : le démarrage ne réécrit ni ne recrée rien, sauf le plan
+// gratuit, dont dépendent toutes les familles sans abonnement.
 export async function seedPlans(): Promise<void> {
   const plans = [
     {
@@ -58,11 +60,7 @@ export async function seedPlans(): Promise<void> {
     },
   ];
 
-  for (const plan of plans) {
-    await prisma.plan.upsert({
-      where:  { id: plan.id },
-      update: { label: plan.label, prix: plan.prix, maxPersonnes: plan.maxPersonnes, features: plan.features },
-      create: plan,
-    });
-  }
+  const baseVide = (await prisma.plan.count()) === 0;
+  const aCreer = baseVide ? plans : plans.filter(p => p.id === FREE_PLAN_ID);
+  await prisma.plan.createMany({ data: aCreer, skipDuplicates: true });
 }
