@@ -102,6 +102,7 @@ model Personne {
   sexe          String?   // M, F, autre
   dateNaissance String?   @map("date_naissance") // format: YYYY, YYYY-MM, YYYY-MM-DD
   lieuNaissance String?   @map("lieu_naissance")
+  site          String?   // site / lieu de résidence (village, ville, concession…)
   dateDeces     String?   @map("date_deces")
   lieuDeces     String?   @map("lieu_deces")
   biographie    String?
