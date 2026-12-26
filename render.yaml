@@ -1,5 +1,14 @@
+# Blueprint Render de l'API Mam Buudu.
+#
+# AUCUN secret ne doit être écrit dans ce fichier : le dépôt est public.
+# Les variables marquées `sync: false` sont saisies dans le tableau de bord
+# Render (service mam-buudu-api > Environment). Render les demande à la
+# création du Blueprint et ne les écrase jamais lors des synchronisations.
+#
+# Autres variables à définir dans le tableau de bord selon les fonctionnalités
+# utilisées : CLOUDINARY_*, RESEND_API_KEY, SMTP_*, VAPID_*, TWILIO_*,
+# CINETPAY_*, FRONTEND_URL, LOG_LEVEL.
 services:
-  # ── API Node.js ─────────────────────────────────
   - type: web
     name: mam-buudu-api
     env: node
@@ -10,54 +19,18 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Supabase, pooler de transactions (port 6543, ?pgbouncer=true) : utilisé par l'application
       - key: DATABASE_URL
-        value: "postgresql://postgres.phgfzrhdqixwdbcaojvi:Admin_postgres_supabase@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?pgbouncer=true&sslmode=require"
+        sync: false
+      # Supabase, connexion directe ou pooler de session (port 5432) : utilisé par les migrations
       - key: DIRECT_URL
-        value: "postgresql://postgres.phgfzrhdqixwdbcaojvi:Admin_postgres_supabase@aws-0-eu-west-1.pooler.supabase.co:5432/postgres?sslmode=require"
+        sync: false
+      # Chaîne aléatoire longue, par ex. : openssl rand -hex 64
       - key: JWT_SECRET
-        # generateValue: true  
-        value: c53e2706e5d84f2cab96d60d7437aae4  # Render génère une valeur aléatoire automatiquement
+        sync: false
       - key: JWT_EXPIRES_IN
         value: 30d
       - key: API_BASE_URL
         value: https://mam-buudu-api.onrender.com
       - key: CORS_ORIGIN
         value: https://mam-buudu-web.netlify.app,https://V_1--mambuudu.netlify.app,http://localhost:4200,http://localhost:4202,https://07gitgp01.github.io
-
-# Transaction pooler - pour l'application
-DATABASE_URL="postgresql://postgres.faguokbovbwlgstbjohy:MamanSabine1982@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=requi
-
- # ── API Node.js ─────────────────────────────────
-  # ── API Node.js ─────────────────────────────────
-  # ── API Node.js ─────────────────────────────────
-  # ── API Node.js ─────────────────────────────────
-  # ── API Node.js ───────────────────────────────── VERSION RENDER DB
-
-# services:
-#   - type: web
-#     name: mam-buudu-api
-#     env: node
-#     region: frankfurt          # plus proche de l'Afrique de l'Ouest que Oregon
-#     plan: free
-#     buildCommand: npm install && npm run prisma:generate && npm run build && npm run prisma:migrate:deploy
-#     startCommand: npm start
-#     envVars:
-#       - key: NODE_ENV
-#         value: production
-#       - key: DATABASE_URL
-#         fromDatabase:
-#           name: mam-buudu-db
-#           property: connectionString
-#       - key: JWT_SECRET
-#         generateValue: true    # Render génère une valeur aléatoire automatiquement
-#       - key: JWT_EXPIRES_IN
-#         value: 30d
-#       - key: API_BASE_URL
-#         value: https://mam-buudu-api.onrender.com
-
-# databases:
-#   - name: mam-buudu-db
-#     databaseName: mam_buudu
-#     user: mam_buudu_user
-#     plan: free
-#     region: frankfurt

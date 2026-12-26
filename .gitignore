@@ -5,7 +5,7 @@ uploads/*
 !uploads/.gitkeep
 
 # Prisma
-prisma/migrations/
+# prisma/migrations est versionné : il sert de référence à « prisma migrate deploy »
 
 # Logs
 *.log
