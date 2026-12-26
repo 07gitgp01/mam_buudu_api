@@ -38,7 +38,9 @@ async function dispatch(subs: PushSubscription[], payload: PushPayload, bypassTy
     notification: {
       title: payload.title,
       body:  payload.body,
-      icon:  '/images/favicon-192.png',
+      // Chemin relatif au service worker du web : juste aussi quand le site
+      // est publié dans un sous-dossier (GitHub Pages).
+      icon:  'icons/icon-192x192.png',
       data:  { url: payload.url ?? '/' },
     },
   });

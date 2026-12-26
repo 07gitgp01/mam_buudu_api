@@ -62,9 +62,16 @@ export async function sendEmail(opts: { to: string; subject: string; html: strin
 
 // ── Templates ─────────────────────────────────────────────────────────────────
 
+// Les messageries n'affichent pas le SVG : on pointe vers le PNG publié avec le site.
+const LOGO_URL = 'https://07gitgp01.github.io/mam_buudu_web/icons/icon-192x192.png';
+const ENTETE_LOGO = `<p style="text-align:center;margin:0 0 24px">
+        <img src="${LOGO_URL}" width="64" height="64" alt="Mam Buudu" style="border:0;border-radius:14px">
+      </p>`;
+
 export function tplPasswordReset(nom: string, lien: string): string {
   return `
     <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+      ${ENTETE_LOGO}
       <h2 style="color:#1e3a5f">Réinitialisation de mot de passe</h2>
       <p>Bonjour <strong>${nom}</strong>,</p>
       <p>Vous avez demandé une réinitialisation de votre mot de passe Mam Buudu.</p>
@@ -83,6 +90,7 @@ export function tplPasswordReset(nom: string, lien: string): string {
 export function tplEmailVerification(nom: string, lien: string): string {
   return `
     <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+      ${ENTETE_LOGO}
       <h2 style="color:#1e3a5f">Vérification de votre adresse email</h2>
       <p>Bonjour <strong>${nom}</strong>,</p>
       <p>Bienvenue sur <strong>Mam Buudu</strong> ! Confirmez votre adresse email pour activer votre compte.</p>
@@ -100,6 +108,7 @@ export function tplEmailVerification(nom: string, lien: string): string {
 export function tplOtp(code: string): string {
   return `
     <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:32px">
+      ${ENTETE_LOGO}
       <h2 style="color:#1e3a5f;margin-bottom:8px">Votre code de vérification</h2>
       <p>Utilisez ce code pour finaliser votre inscription sur <strong>Mam Buudu</strong> :</p>
       <div style="text-align:center;margin:32px 0">
@@ -119,6 +128,7 @@ export function tplBirthday(nomDestinataire: string, nomFamille: string, nomAnni
   const ageText = age ? `${age} ans` : 'un anniversaire';
   return `
     <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+      ${ENTETE_LOGO}
       <h2 style="color:#ea580c">🎂 Anniversaire aujourd'hui !</h2>
       <p>Bonjour <strong>${nomDestinataire}</strong>,</p>
       <p>Dans la famille <strong>${nomFamille}</strong>, <strong>${nomAnniversaire}</strong> fête aujourd'hui ${ageText} !</p>
