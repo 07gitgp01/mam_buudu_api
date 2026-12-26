@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { AuthRequest } from '../types';
 import { checkPersonneQuota, FREE_LIMIT, FREE_PLAN_ID, getActiveSubscription } from '../lib/quota';
 import { notifyAdmins } from '../lib/notifications';
+import { avecPrixAnnuel, departPeriode, estPeriode, finDePeriode, Periode, prixAnnuel } from '../lib/tarifs';
 
 const router = Router();
 
@@ -14,7 +15,7 @@ const CINETPAY_API = 'https://api-checkout.cinetpay.com/v2/payment';
 router.get('/plans', async (_req: Request, res: Response): Promise<void> => {
   try {
     const plans = await prisma.plan.findMany({ orderBy: { prix: 'asc' } });
-    res.json(plans);
+    res.json(plans.map(avecPrixAnnuel));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Erreur serveur' });
@@ -65,9 +66,13 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
 // ── POST /api/subscription/checkout ──────────────────────────────────────────
 // Initie un paiement CinetPay, retourne l'URL de paiement
 router.post('/checkout', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
-  const { planId } = req.body;
+  const { planId, periode = 'mois' } = req.body;
   if (!planId || planId === FREE_PLAN_ID) {
     res.status(400).json({ error: 'Plan invalide' });
+    return;
+  }
+  if (!estPeriode(periode)) {
+    res.status(400).json({ error: 'Période invalide (mois ou annee)' });
     return;
   }
 
@@ -77,6 +82,8 @@ router.post('/checkout', requireAuth, async (req: AuthRequest, res: Response): P
       res.status(400).json({ error: 'Plan introuvable' });
       return;
     }
+
+    const montant = periode === 'annee' ? prixAnnuel(plan.prix) : plan.prix;
 
     const apikey  = process.env.CINETPAY_API_KEY;
     const site_id = process.env.CINETPAY_SITE_ID;
@@ -97,15 +104,15 @@ router.post('/checkout', requireAuth, async (req: AuthRequest, res: Response): P
       apikey,
       site_id,
       transaction_id:  transId,
-      amount:          plan.prix,
+      amount:          montant,
       currency:        'XOF',
-      description:     `Abonnement ${plan.label} — Mam Buudu`,
+      description:     `Abonnement ${plan.label} (${periode === 'annee' ? '1 an' : '1 mois'}) — Mam Buudu`,
       return_url:      returnUrl,
       notify_url:      notifyUrl,
       customer_name:   dbUser?.nom ?? '',
       customer_surname: dbUser?.prenom ?? '',
       customer_email:  user.email ?? '',
-      metadata:        JSON.stringify({ familleId: user.familleId, planId }),
+      metadata:        JSON.stringify({ familleId: user.familleId, planId, periode }),
     };
 
     const response = await fetch(CINETPAY_API, {
@@ -140,9 +147,9 @@ router.post('/checkout', requireAuth, async (req: AuthRequest, res: Response): P
       data: {
         subscriptionId: sub.id,
         transactionId:  transId,
-        montant:        plan.prix,
+        montant,
         statut:         'pending',
-        metadata:       { planId, familleId: user.familleId },
+        metadata:       { planId, familleId: user.familleId, periode },
       },
     });
 
@@ -183,19 +190,25 @@ router.post('/webhook', async (req: Request, res: Response): Promise<void> => {
     if (success) {
       const meta    = paiement.metadata as any;
       const planId  = meta?.planId;
-      const dateFin = new Date();
-      dateFin.setMonth(dateFin.getMonth() + 1);
+      // Les paiements créés avant l'offre annuelle n'ont pas de période : un mois.
+      const periode: Periode = estPeriode(meta?.periode) ? meta.periode : 'mois';
 
-      await prisma.$transaction([
-        prisma.paiement.update({
-          where: { id: paiement.id },
+      // CinetPay peut rappeler plusieurs fois : seul le premier passage active la période.
+      const dateFin = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.paiement.updateMany({
+          where: { id: paiement.id, statut: { not: 'success' } },
           data:  { statut: 'success' },
-        }),
-        prisma.subscription.update({
-          where: { id: paiement.subscriptionId },
-          data:  { planId, statut: 'actif', dateDebut: new Date(), dateFin },
-        }),
-      ]);
+        });
+        if (count === 0) return null;
+        const sub = await tx.subscription.findUniqueOrThrow({ where: { id: paiement.subscriptionId } });
+        const fin = finDePeriode(departPeriode(sub, planId), periode);
+        await tx.subscription.update({
+          where: { id: sub.id },
+          data:  { planId, statut: 'actif', dateDebut: new Date(), dateFin: fin },
+        });
+        return fin;
+      });
+      if (!dateFin) { res.sendStatus(200); return; }
 
       console.log(`[webhook] subscription activée → plan ${planId} pour famille ${paiement.subscription.familleId}`);
 
