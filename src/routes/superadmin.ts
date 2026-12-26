@@ -5,6 +5,7 @@ import { sansSecretsLectureSeule } from '../lib/famillePublique';
 import { requireSuperAdmin, requireRole, generateSuperAdminToken } from '../middleware/superadmin';
 import { SuperAdminRequest } from '../types';
 import { sendBroadcastPush } from '../lib/webpush';
+import { avecPrixAnnuel } from '../lib/tarifs';
 
 const router = Router();
 
@@ -243,7 +244,7 @@ router.get('/subscriptions', requireSuperAdmin, async (req: SuperAdminRequest, r
 router.get('/plans', requireSuperAdmin, async (_req, res) => {
   try {
     const plans = await prisma.plan.findMany({ include: { _count: { select: { subscriptions: true } } } });
-    res.json(plans);
+    res.json(plans.map(avecPrixAnnuel));
   } catch (err) { res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
@@ -252,7 +253,7 @@ router.post('/plans', requireSuperAdmin, requireRole('superadmin'), async (req: 
   const { id, nom, label, prix, maxPersonnes, features } = req.body;
   try {
     const plan = await prisma.plan.create({ data: { id, nom, label, prix, maxPersonnes: maxPersonnes ?? null, features: features ?? [] } });
-    res.status(201).json(plan);
+    res.status(201).json(avecPrixAnnuel(plan));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
@@ -267,7 +268,7 @@ router.patch('/plans/:id', requireSuperAdmin, requireRole('superadmin'), async (
     if (features !== undefined) data.features = features;
     const plan = await prisma.plan.update({ where: { id: req.params['id'] }, data });
     await prisma.auditLog.create({ data: { adminId: req.superadmin!.id, action: 'edit_plan', targetType: 'plan', targetId: plan.id, details: { label: plan.label, prix: plan.prix, maxPersonnes: plan.maxPersonnes } } });
-    res.json(plan);
+    res.json(avecPrixAnnuel(plan));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Erreur serveur' }); }
 });
 
