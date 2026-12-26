@@ -13,6 +13,7 @@ export async function requireSuperAdmin(req: SuperAdminRequest, res: Response, n
     if (!decoded.isSuperAdmin) { res.status(403).json({ error: 'Accès superadmin requis' }); return; }
     const user = await prisma.user.findUnique({ where: { id: decoded.userId }, select: { id: true, platformRole: true, suspended: true } });
     if (!user?.platformRole) { res.status(403).json({ error: 'Droits insuffisants' }); return; }
+    if (user.suspended) { res.status(403).json({ error: 'Compte suspendu' }); return; }
     req.superadmin = { id: user.id, platformRole: user.platformRole };
     next();
   } catch { res.status(401).json({ error: 'Token invalide' }); }

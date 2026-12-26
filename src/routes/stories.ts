@@ -9,6 +9,24 @@ import { logActivity } from '../lib/activityLog';
 const router = Router();
 router.use(requireAuth);
 
+// Toute route /:id (réactions, vues, commentaires…) ne s'applique qu'aux
+// stories de la famille du token : sinon 404, même si l'id existe ailleurs.
+router.param('id', async (req: AuthRequest, res: Response, next, id: string) => {
+  try {
+    const story = await prisma.story.findFirst({
+      where: { id, familleId: req.user!.familleId },
+      select: { id: true },
+    });
+    if (!story) {
+      res.status(404).json({ error: 'Story introuvable' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── Schémas de validation ────────────────────────────────────────────────────
 
 const createStorySchema = z.object({

@@ -45,6 +45,10 @@ export async function requireAuth(
       res.status(401).json({ error: 'Utilisateur introuvable' });
       return;
     }
+    if (user.suspended) {
+      res.status(403).json({ error: 'Compte suspendu' });
+      return;
+    }
 
     const membre = await prisma.familleMembre.findUnique({
       where: { familleId_userId: { familleId: decoded.familleId, userId: decoded.userId } },
