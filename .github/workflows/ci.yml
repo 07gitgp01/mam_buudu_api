@@ -60,7 +60,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Appliquer toutes les migrations sur une base vide
-        run: npx prisma migrate deploy
+        run: npm run prisma:migrate:deploy
       - name: Vérifier que schema.prisma n'a pas de changement sans migration
         run: |
           npx prisma migrate diff \
