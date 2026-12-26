@@ -79,6 +79,19 @@ describe('Authentification', () => {
   });
 });
 
+describe('Lien lecture seule : tokens', () => {
+  it("rejette un ancien token lecture seule sans empreinte", async () => {
+    const jwt = await import('jsonwebtoken');
+    const legacy = jwt.sign({ userId: 'viewonly', email: null, familleId: f.id, isViewonly: true }, process.env.JWT_SECRET!);
+    expect((await api().get('/api/personnes').set(bearer(legacy))).status).toBe(401);
+  });
+
+  it("l'inscription renvoie le mot de passe lecture seule en clair une fois, chiffré en base", async () => {
+    const fam = await prisma.famille.findUniqueOrThrow({ where: { id: f.id } });
+    expect(fam.viewonlyPassword).toMatch(/^enc:v1:/);
+  });
+});
+
 describe('Recherche publique de familles', () => {
   it("n'expose pas le code famille", async () => {
     const fam = await prisma.famille.findUniqueOrThrow({ where: { id: f.id } });

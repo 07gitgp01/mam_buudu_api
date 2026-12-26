@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { generateToken, generateViewonlyToken, requireAuth, requireEdit } from '../middleware/auth';
 import { AuthRequest } from '../types';
+import { encryptViewonlyPassword, decryptViewonlyPassword, isEncrypted } from '../lib/viewonlySecret';
 import { sendEmail, tplPasswordReset, tplEmailVerification, tplOtp } from '../lib/mailer';
 import { sendSms } from '../lib/sms';
 import { notifyUser, notifyFamille } from '../lib/notifications';
@@ -318,7 +319,7 @@ router.post('/register', authLimit, async (req: Request, res: Response): Promise
       const famille = await tx.famille.create({
         data: {
           nom: nomFamille, codeUnique: finalCode!, lieu,
-          viewonlyUsername, viewonlyPassword, viewonlyPasswordHash,
+          viewonlyUsername, viewonlyPassword: encryptViewonlyPassword(viewonlyPassword), viewonlyPasswordHash,
         },
       });
 
@@ -344,7 +345,7 @@ router.post('/register', authLimit, async (req: Request, res: Response): Promise
         id: result.famille.id, nom: result.famille.nom,
         codeUnique: result.famille.codeUnique,
         viewonlyUsername: result.famille.viewonlyUsername,
-        viewonlyPassword: result.famille.viewonlyPassword,
+        viewonlyPassword,
       },
     });
 
@@ -410,7 +411,7 @@ router.post('/login', authLimit, async (req: Request, res: Response): Promise<vo
     // Tentative login viewonly
     if (body.username && famille.viewonlyUsername === body.username) {
       if (famille.viewonlyPasswordHash && await bcrypt.compare(password, famille.viewonlyPasswordHash)) {
-        const token = generateViewonlyToken(famille.id);
+        const token = generateViewonlyToken(famille.id, famille.viewonlyPasswordHash);
         res.json({
           token,
           isViewonly: true,
@@ -750,22 +751,30 @@ router.get('/viewonly-credentials', requireAuth, async (req: AuthRequest, res: R
     }
 
     // Génération à la volée pour les familles existantes sans credentials viewonly
-    if (!famille.viewonlyUsername || !famille.viewonlyPassword) {
-      const viewonlyUsername = await generateUniqueUsername(famille.nom);
-      const viewonlyPassword = generateViewonlyPassword();
+    // (ou dont le mot de passe n'est plus lisible, ex. clé de chiffrement changée)
+    let viewonlyPassword = decryptViewonlyPassword(famille.viewonlyPassword);
+    if (!famille.viewonlyUsername || !viewonlyPassword) {
+      const viewonlyUsername = famille.viewonlyUsername ?? await generateUniqueUsername(famille.nom);
+      viewonlyPassword = generateViewonlyPassword();
       const viewonlyPasswordHash = await bcrypt.hash(viewonlyPassword, 10);
 
       await prisma.famille.update({
         where: { id: req.user!.familleId },
-        data: { viewonlyUsername, viewonlyPassword, viewonlyPasswordHash },
+        data: { viewonlyUsername, viewonlyPassword: encryptViewonlyPassword(viewonlyPassword), viewonlyPasswordHash },
       });
 
-      famille = { ...famille, viewonlyUsername, viewonlyPassword, viewonlyPasswordHash };
+      famille = { ...famille, viewonlyUsername, viewonlyPasswordHash };
+    } else if (!isEncrypted(famille.viewonlyPassword)) {
+      // Migration douce : valeur héritée en clair → chiffrée, sans changer le mot de passe
+      await prisma.famille.update({
+        where: { id: req.user!.familleId },
+        data: { viewonlyPassword: encryptViewonlyPassword(viewonlyPassword) },
+      });
     }
 
     res.json({
       viewonlyUsername: famille.viewonlyUsername,
-      viewonlyPassword: famille.viewonlyPassword,
+      viewonlyPassword,
       familleCode: famille.codeUnique,
     });
   } catch (err) {
@@ -791,13 +800,13 @@ router.post('/viewonly-credentials/regenerate', requireAuth, async (req: AuthReq
 
     const updated = await prisma.famille.update({
       where: { id: req.user!.familleId },
-      data: { viewonlyPassword, viewonlyPasswordHash },
-      select: { viewonlyUsername: true, viewonlyPassword: true, codeUnique: true },
+      data: { viewonlyPassword: encryptViewonlyPassword(viewonlyPassword), viewonlyPasswordHash },
+      select: { viewonlyUsername: true, codeUnique: true },
     });
 
     res.json({
       viewonlyUsername: updated.viewonlyUsername,
-      viewonlyPassword: updated.viewonlyPassword,
+      viewonlyPassword,
       familleCode: updated.codeUnique,
     });
   } catch (err) {
