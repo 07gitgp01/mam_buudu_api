@@ -1,3 +1,4 @@
+import { dateEnFrancais } from '../lib/dates';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -220,7 +221,7 @@ router.post('/', requireManage, async (req: AuthRequest, res: Response): Promise
       type:    'nouveau_membre_arbre',
       titre:   `${nomComplet} ajouté à l'arbre`,
       message: personne.dateNaissance
-        ? `Né(e) le ${personne.dateNaissance}${personne.lieuNaissance ? ` à ${personne.lieuNaissance}` : ''}`
+        ? `Né(e) ${dateEnFrancais(personne.dateNaissance)}${personne.lieuNaissance ? ` à ${personne.lieuNaissance}` : ''}`
         : 'Nouveau membre dans l\'arbre généalogique',
       data:    { personneId: personne.id, nom: nomComplet, photoUrl: personne.photoUrl ?? null },
     }, notifyUserIds);
