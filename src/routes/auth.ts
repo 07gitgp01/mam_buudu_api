@@ -125,6 +125,8 @@ const createMembreSchema = z.object({
   prenom: z.string().min(1, 'Prénom requis'),
   role: z.enum(['gestionnaire', 'membre']).default('membre'),
   personneId: z.string().uuid().optional(),
+  // Le numéro a déjà un compte : l'ajouter à la famille au lieu de refuser.
+  rattacher: z.boolean().default(false),
 });
 
 const completeProfileSchema = z.object({
@@ -562,6 +564,77 @@ router.post('/change-password', requireAuth, requireEdit, async (req: AuthReques
   }
 });
 
+// ── Numéro déjà connu : rattacher le compte existant ─────────────────────────
+// Un numéro = un seul compte, mais un compte peut appartenir à plusieurs familles.
+// Sans `rattacher`, on répond 409 avec un code pour que l'application demande
+// confirmation. Le mot de passe du compte existant n'est jamais modifié.
+async function rattacherCompteExistant(
+  req: AuthRequest,
+  res: Response,
+  compte: { id: string; nom: string; prenom: string },
+  demande: { nom: string; prenom: string; role: 'gestionnaire' | 'membre'; personneId?: string; rattacher: boolean },
+): Promise<void> {
+  const familleId = req.user!.familleId;
+  const cle = { familleId_userId: { familleId, userId: compte.id } };
+  const actuel = await prisma.familleMembre.findUnique({ where: cle });
+  const nomCompte = `${compte.prenom} ${compte.nom}`.trim();
+
+  if (actuel?.personneId && demande.personneId && actuel.personneId !== demande.personneId) {
+    res.status(409).json({
+      code: 'NUMERO_AUTRE_PERSONNE',
+      error: `Ce numéro est déjà celui de ${nomCompte} dans votre famille. Chaque personne doit avoir son propre numéro.`,
+    });
+    return;
+  }
+
+  // Le rôle de l'administrateur et son propre rôle ne se changent pas ici.
+  const estMoi = compte.id === req.user!.id;
+  const role = actuel && (actuel.role === 'admin' || estMoi) ? actuel.role : demande.role;
+
+  if (!demande.rattacher) {
+    res.status(409).json(actuel
+      ? {
+          code: 'DEJA_MEMBRE',
+          error: `Ce numéro est celui de ${nomCompte}, qui a déjà un compte dans votre famille.`,
+          membre: { nom: compte.nom, prenom: compte.prenom, role: actuel.role, nouveauRole: role, estMoi },
+        }
+      : {
+          // Pas de nom ici : le compte vient peut-être d'une autre famille.
+          code: 'COMPTE_EXISTANT',
+          error: 'Ce numéro a déjà un compte Mam Buudu.',
+        });
+    return;
+  }
+
+  const lien = demande.personneId ? { personneId: demande.personneId } : {};
+  if (actuel) {
+    await prisma.familleMembre.update({ where: cle, data: { role, ...lien } });
+  } else {
+    await prisma.familleMembre.create({ data: { familleId, userId: compte.id, role, ...lien } });
+  }
+
+  res.json({
+    message: `${nomCompte} est maintenant ${role}`,
+    rattache: true,
+    membre: { id: compte.id, nom: compte.nom, prenom: compte.prenom, role },
+  });
+
+  if (actuel) return;
+  const famille = await prisma.famille.findUnique({ where: { id: familleId }, select: { nom: true } });
+  notifyUser(compte.id, familleId, {
+    type:    'bienvenue',
+    titre:   `Bienvenue sur Mam Buudu, ${compte.prenom} !`,
+    message: `Vous avez été ajouté(e) à la famille "${famille?.nom ?? ''}" en tant que ${role}.`,
+    data:    { familleId, role },
+  });
+  notifyFamille(familleId, compte.id, {
+    type:    'nouveau_membre',
+    titre:   `${nomCompte} a rejoint la famille`,
+    message: `${nomCompte} a été ajouté(e) en tant que ${role}.`,
+    data:    { userId: compte.id, role },
+  });
+}
+
 // ── POST /api/auth/membres/create ─────────────────────────────────────────────
 
 router.post('/membres/create', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
@@ -584,23 +657,9 @@ router.post('/membres/create', requireAuth, async (req: AuthRequest, res: Respon
     return;
   }
 
-  const { telephone, email, password, nom, prenom, role, personneId } = parse.data;
+  const { telephone, email, password, nom, prenom, role, personneId, rattacher } = parse.data;
 
   try {
-    const existingTel = await prisma.user.findUnique({ where: { telephone } });
-    if (existingTel) {
-      res.status(409).json({ error: 'Ce numéro de téléphone est déjà utilisé' });
-      return;
-    }
-
-    if (email) {
-      const existingEmail = await prisma.user.findUnique({ where: { email } });
-      if (existingEmail) {
-        res.status(409).json({ error: 'Cet email est déjà utilisé' });
-        return;
-      }
-    }
-
     if (personneId) {
       const personne = await prisma.personne.findFirst({
         where: { id: personneId, familleId: req.user!.familleId },
@@ -612,6 +671,20 @@ router.post('/membres/create', requireAuth, async (req: AuthRequest, res: Respon
       }
       if (personne.familleMembre) {
         res.status(409).json({ error: 'Cette personne a déjà un compte' });
+        return;
+      }
+    }
+
+    const existingTel = await prisma.user.findUnique({ where: { telephone } });
+    if (existingTel) {
+      await rattacherCompteExistant(req, res, existingTel, { nom, prenom, role, personneId, rattacher });
+      return;
+    }
+
+    if (email) {
+      const existingEmail = await prisma.user.findUnique({ where: { email } });
+      if (existingEmail) {
+        res.status(409).json({ error: 'Cet email est déjà utilisé' });
         return;
       }
     }
