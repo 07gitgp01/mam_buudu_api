@@ -307,8 +307,24 @@ model Subscription {
   famille    Famille    @relation(fields: [familleId], references: [id], onDelete: Cascade)
   plan       Plan       @relation(fields: [planId], references: [id])
   paiements  Paiement[]
+  rappels    RappelAbonnement[]
 
   @@map("subscriptions")
+}
+
+// Rappels de fin d'abonnement déjà envoyés. La clé unique garantit un seul
+// envoi par échéance et par palier, même si le serveur redémarre souvent.
+model RappelAbonnement {
+  id             String   @id @default(uuid())
+  subscriptionId String   @map("subscription_id")
+  dateFin        DateTime @map("date_fin")  // échéance concernée : un renouvellement rouvre les rappels
+  palier         Int                        // 7 ou 1 (jours avant la fin)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, dateFin, palier])
+  @@map("rappels_abonnement")
 }
 
 model Paiement {

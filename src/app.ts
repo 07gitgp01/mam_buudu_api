@@ -28,6 +28,7 @@ import importRouter from './routes/import';
 import pushRouter from './routes/push';
 import superadminRouter from './routes/superadmin';
 import { startCronJobs } from './cron/anniversaires';
+import { startRappelsAbonnement } from './cron/abonnements';
 import { seedPlans } from './lib/quota';
 import { prisma } from './lib/prisma';
 
@@ -143,6 +144,7 @@ if (process.env.NODE_ENV !== 'test') {
     await cleanOldRenderPhotos();
     await seedPlans();
     startCronJobs();
+    startRappelsAbonnement();
   });
 }
 
