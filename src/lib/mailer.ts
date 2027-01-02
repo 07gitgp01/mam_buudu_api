@@ -138,3 +138,27 @@ export function tplBirthday(nomDestinataire: string, nomFamille: string, nomAnni
       <p style="color:#aaa;font-size:12px;text-align:center">Mam Buudu — Votre arbre généalogique familial</p>
     </div>`;
 }
+
+const echapper = (texte: string): string =>
+  texte.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function tplFinAbonnement(opts: {
+  nom: string; nomFamille: string; plan: string; echeance: string; limiteGratuite: number; lien: string;
+}): string {
+  return `
+    <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px">
+      ${ENTETE_LOGO}
+      <h2 style="color:#1e3a5f">Votre abonnement se termine ${opts.echeance}</h2>
+      <p>Bonjour <strong>${echapper(opts.nom)}</strong>,</p>
+      <p>L'abonnement <strong>${echapper(opts.plan)}</strong> de la famille <strong>${echapper(opts.nomFamille)}</strong> se termine ${opts.echeance}. Il ne se renouvelle pas tout seul.</p>
+      <p>Si vous prolongez le même abonnement avant cette date, les jours restants sont conservés.</p>
+      <p style="text-align:center;margin:32px 0">
+        <a href="${opts.lien}" style="background:#2563eb;color:#fff;text-decoration:none;padding:14px 28px;border-radius:8px;font-weight:600;display:inline-block">
+          Prolonger mon abonnement
+        </a>
+      </p>
+      <p style="color:#666;font-size:13px">Sans renouvellement, la famille repasse au plan gratuit. Votre arbre est conservé, mais vous ne pourrez plus ajouter de personnes au-delà de ${opts.limiteGratuite}.</p>
+      <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+      <p style="color:#aaa;font-size:12px;text-align:center">Mam Buudu — Votre arbre généalogique familial</p>
+    </div>`;
+}
