@@ -24,6 +24,11 @@ export async function sendSms(opts: { to: string; message: string }): Promise<bo
     }
   }
 
-  console.log(`[sms] Pas de fournisseur SMS → ${opts.to}: ${opts.message}`);
+  // En production, ni le numéro ni le message (il peut contenir un code) ne vont dans les journaux.
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[sms] Aucun fournisseur SMS configuré : message non envoyé');
+  } else {
+    console.log(`[sms] Pas de fournisseur SMS → ${opts.to}: ${opts.message}`);
+  }
   return false;
 }
